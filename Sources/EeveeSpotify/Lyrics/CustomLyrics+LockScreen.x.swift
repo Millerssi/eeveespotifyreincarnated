@@ -9,10 +9,15 @@ private final class LockScreenLyricsController {
     private var originalArtist: String?
     private var lastDisplayedLine: String?
     private var lastTrackId: String?
+    private var lastInfoTimestamp = Date()
 
     private let tickInterval: TimeInterval = 0.25
     private let maxLineChars = 30
     private let breakThresholdMs = 4000
+
+    func notifyNowPlayingUpdated() {
+        lastInfoTimestamp = Date()
+    }
 
     func start() {
         guard timer == nil else { return }
@@ -54,11 +59,10 @@ private final class LockScreenLyricsController {
         }
 
         let elapsed = (info[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? Double) ?? 0.0
-        let lastUpdated = (info[MPNowPlayingInfoPropertyLastUpdatedDate] as? Date) ?? Date()
-        let currentSec = elapsed + Date().timeIntervalSince(lastUpdated) * rate
+        let currentSec = elapsed + Date().timeIntervalSince(lastInfoTimestamp) * rate
         let currentMs = Int(currentSec * 1000.0)
 
-        guard let activeLine = findActiveLine(in: lyricsDto.lines, atMs: currentMs) else {
+        guard let activeLine = findActiveLine(in: lyricsDto, atMs: currentMs) else {
             restoreArtistIfNeeded(in: &info, center: center)
             return
         }
@@ -70,7 +74,8 @@ private final class LockScreenLyricsController {
         }
     }
 
-    private func findActiveLine(in lines: [KaraokeLine], atMs currentMs: Int) -> String? {
+    private func findActiveLine(in dto: KaraokeLyricsDto, atMs currentMs: Int) -> String? {
+        let lines = dto.lines
         var activeIndex: Int?
         for (idx, line) in lines.enumerated() {
             if line.startTimeMs <= currentMs {
@@ -82,7 +87,7 @@ private final class LockScreenLyricsController {
 
         guard let idx = activeIndex else { return nil }
         let line = lines[idx]
-        let text = line.words.map { $0.text }.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = line.words.map { $0.text }.joined().trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
 
         let nextStartMs = (idx + 1 < lines.count) ? lines[idx + 1].startTimeMs : (line.startTimeMs + breakThresholdMs)
         let gapMs = nextStartMs - line.startTimeMs
@@ -122,6 +127,7 @@ class LockScreenLyricsCenterHook: ClassHook<MPNowPlayingInfoCenter> {
     typealias Group = BaseLyricsGroup
 
     func setNowPlayingInfo(_ info: [String: Any]?) {
+        LockScreenLyricsController.shared.notifyNowPlayingUpdated()
         LockScreenLyricsController.shared.start()
         orig.setNowPlayingInfo(info)
     }
